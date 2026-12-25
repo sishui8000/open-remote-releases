@@ -1,0 +1,87 @@
+name: Linux deb (Ubuntu 22.04)
+
+# Builds the desktop .deb on a 22.04 runner. Upstream releases are produced on
+# 24.04 and therefore require GLIBC_2.38 / GLIBCXX_3.4.32, which 22.04 does not
+# ship. Building on ubuntu-22.04 pins the result to glibc 2.35.
+on:
+  push:
+    branches: [source/ubuntu-22.04]
+    tags: ['v*']
+  pull_request:
+    branches: [source/ubuntu-22.04]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-deb-2204-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  deb:
+    name: Build openremote-desktop.deb
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libepoxy-dev libopus-dev \
+            libva-dev libdrm-dev libx11-dev libxext-dev libxdamage-dev libxrandr-dev libxtst-dev libxfixes-dev \
+            zlib1g-dev libpulse-dev liblzma-dev patchelf nasm
+      - name: Cache the LGPL FFmpeg SDK
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: .build/linux-ffmpeg/out
+          # Rebuilds only when the FFmpeg/OpenH264 pins or the build script move.
+          key: linux-ffmpeg-8.1.4-${{ hashFiles('scripts/build-linux-ffmpeg.sh') }}
+      - name: Build the LGPL FFmpeg SDK
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-linux-ffmpeg.sh "$PWD/.build/linux-ffmpeg"
+      - name: Build the package
+        run: FFMPEG_DIR="$PWD/.build/linux-ffmpeg/out" bash scripts/package-linux-app.sh
+      - name: Verify the glibc baseline
+        run: |
+          set -eu
+          root=.build/linux-app-dist/work/deb/opt/openremote
+          max=$(
+            for f in "$root/OpenRemote" "$root/open-remote-linux-worker" "$root"/lib/*.so; do
+              objdump -T "$f" 2>/dev/null || true
+            done | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -V | tail -1
+          )
+          echo "highest required glibc: ${max:-none}"
+          test -n "${max:-}"
+          test "$(printf '%s\n2.34\n' "$max" | sort -V | tail -1)" = '2.34'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: openremote-linux-amd64-deb
+          path: |
+            .build/linux-app-dist/*.deb
+            .build/linux-app-dist/SHA256SUMS
+          if-no-files-found: error
+      - name: Attach the .deb to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            .build/linux-app-dist/*.deb
+            .build/linux-app-dist/SHA256SUMS
