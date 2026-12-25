@@ -10,6 +10,9 @@ After=graphical-session-pre.target
 Conflicts=open-remote-host.service
 
 [Service]
+# Modified for the Ubuntu 22.04 / VMware build: the vmwgfx GL driver produces
+# blank frames with the Impeller renderer, so force Mesa software GL.
+Environment=LIBGL_ALWAYS_SOFTWARE=1
 ExecStart=/opt/openremote/OpenRemote
 Restart=on-failure
 RestartSec=5

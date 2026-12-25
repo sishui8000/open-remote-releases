@@ -7,7 +7,9 @@
 Type=Application
 Name=Open Remote
 Name[zh_CN]=开源远控
-Exec=/opt/openremote/OpenRemote
+# Modified for the Ubuntu 22.04 / VMware build: the vmwgfx GL driver produces
+# blank frames with the Impeller renderer, so force Mesa software GL.
+Exec=env LIBGL_ALWAYS_SOFTWARE=1 /opt/openremote/OpenRemote
 Icon=org.openremote.desktop
 Categories=Network;RemoteAccess;
 Terminal=false

@@ -13,6 +13,12 @@
 #include <string>
 #include <vector>
 
+// Modified for the Ubuntu 22.04 build (GLib 2.72): G_CONNECT_DEFAULT was added
+// in GLib 2.74 and is simply the zero flag value.
+#ifndef G_CONNECT_DEFAULT
+#define G_CONNECT_DEFAULT ((GConnectFlags)0)
+#endif
+
 namespace {
 struct RemoteCursorCache {
   struct Entry {
